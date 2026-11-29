@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User SSHD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M8 11l6 5-6 5" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 22h8" stroke-width="2.6" stroke-linecap="round"/></svg>
+    <div>
+      <h1>User SSHD</h1>
+      <p>为普通 NAS 用户提供 SSH / SFTP 登录</p>
+    </div>
+  </div>
+  <div class="service">
+    <span id="svc-pill" class="pill pill-muted">正在连接…</span>
+    <button id="btn-restart" class="btn" type="button">重启服务</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button type="button" class="tab active" data-tab="users">用户</button>
+  <button type="button" class="tab" data-tab="sessions">在线会话 <span id="session-count" class="count" hidden></span></button>
+  <button type="button" class="tab" data-tab="settings">设置</button>
+  <button type="button" class="tab" data-tab="logs">日志</button>
+</nav>
+
+<main>
+  <div id="banner" class="banner" hidden></div>
+
+  <section id="tab-users" class="panel">
+    <div class="connect" id="connect-hint"></div>
+    <div class="toolbar">
+      <input id="user-search" type="search" placeholder="搜索用户名" autocomplete="off">
+      <label class="check"><input type="checkbox" id="only-enabled"> 仅显示已开启 SSH 的用户</label>
+      <span class="spacer"></span>
+      <button id="btn-add-account" class="btn" type="button">添加其他账户</button>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <thead><tr><th>用户</th><th>SSH 登录</th><th>权限</th><th>公钥</th><th></th></tr></thead>
+        <tbody id="user-rows"><tr><td colspan="5" class="empty">正在加载…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-sessions" class="panel" hidden>
+    <div class="table-wrap">
+      <table class="grid">
+        <thead><tr><th>用户</th><th>来源</th><th>登录时间</th><th>使用的公钥</th><th>活动</th><th></th></tr></thead>
+        <tbody id="session-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-settings" class="panel" hidden>
+    <form id="settings-form" class="form" autocomplete="off">
+      <div class="field">
+        <label for="set-port">端口</label>
+        <input id="set-port" name="port" type="number" min="1" max="65535" required>
+        <p class="help">QTS 自带的 SSH 服务占用 22 端口，请使用其他端口（默认 2222）。修改后立即生效，无需重启。如开启了 QuFirewall，请放行此端口。</p>
+      </div>
+      <div class="field">
+        <label for="set-listen">监听地址</label>
+        <input id="set-listen" name="listen_address" type="text" placeholder="留空表示所有地址">
+        <p class="help">只想在某个网卡上提供服务时填写该网卡的 IP 地址。</p>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="set-forward" name="allow_tcp_forwarding"> 允许 TCP 端口转发（ssh -L）</label>
+        <p class="help">VS Code Remote-SSH 等工具需要此项。仅对“完整 Shell”权限的用户生效；远程转发与 Unix socket 转发始终关闭。</p>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="set-userkeys" name="allow_user_authorized_keys"> 同时接受用户自己的 ~/.ssh/authorized_keys</label>
+        <p class="help">开启后，已开启 SSH 的用户也可以用家目录中自行维护的公钥登录。~/.ssh 目录和 authorized_keys 文件必须属于该用户，且不能被其他人写入。</p>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="set-eventlog" name="qts_event_log"> 将登录记录写入 QTS 系统日志</label>
+      </div>
+      <div class="actions"><button class="btn btn-primary" type="submit">保存设置</button></div>
+    </form>
+    <div class="card">
+      <h3>主机密钥指纹</h3>
+      <p class="help">首次连接时客户端会显示服务器指纹，可与下列内容比对。</p>
+      <ul id="hostkeys" class="hostkeys"></ul>
+    </div>
+  </section>
+
+  <section id="tab-logs" class="panel" hidden>
+    <div class="toolbar"><span class="muted">最近的服务日志</span><span class="spacer"></span><button id="btn-logs" class="btn" type="button">刷新</button></div>
+    <pre id="log-view" class="log"></pre>
+  </section>
+</main>
+
+<dialog id="user-dialog">
+  <form method="dialog" class="dialog-head">
+    <div>
+      <h2 id="ud-name"></h2>
+      <p id="ud-meta" class="muted"></p>
+    </div>
+    <button class="icon-btn" value="close" aria-label="关闭">×</button>
+  </form>
+  <div class="dialog-body">
+    <div id="ud-warn"></div>
+    <section class="block">
+      <h3>访问设置</h3>
+      <label class="switch-row"><span class="switch"><input type="checkbox" id="ud-enabled"><span></span></span> 允许此用户通过 SSH 登录</label>
+      <div class="radio-row">
+        <label class="check"><input type="radio" name="ud-mode" value="shell"> 完整 Shell（终端、远程命令、SFTP）</label>
+        <label class="check"><input type="radio" name="ud-mode" value="sftp"> 仅 SFTP（只能传输文件）</label>
+      </div>
+      <div class="field inline">
+        <label for="ud-shell">登录 Shell</label>
+        <input id="ud-shell" type="text" list="shell-list" placeholder="使用系统设置">
+        <datalist id="shell-list"><option value="/bin/sh"><option value="/bin/bash"><option value="/opt/bin/bash"><option value="/opt/bin/zsh"></datalist>
+      </div>
+      <div class="actions"><button id="ud-save" class="btn btn-primary" type="button">保存访问设置</button></div>
+    </section>
+    <section class="block">
+      <h3>公钥 <span id="ud-keycount" class="muted"></span></h3>
+      <ul id="ud-keys" class="keys"></ul>
+      <label for="ud-newkeys" class="sub">添加公钥（每行一个，例如 ~/.ssh/id_ed25519.pub 的内容）</label>
+      <textarea id="ud-newkeys" rows="4" spellcheck="false" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@laptop"></textarea>
+      <div id="ud-addresult"></div>
+      <div class="actions"><button id="ud-addkeys" class="btn btn-primary" type="button">添加公钥</button></div>
+    </section>
+    <section class="block">
+      <h3>连接方式</h3>
+      <div id="ud-connect"></div>
+    </section>
+  </div>
+  <div class="dialog-foot">
+    <button id="ud-remove" class="btn btn-danger-text" type="button">清除此用户的 SSH 配置</button>
+  </div>
+</dialog>
+
+<dialog id="account-dialog">
+  <form method="dialog" class="dialog-head">
+    <div><h2>添加其他账户</h2><p class="muted">用于未出现在列表中的账户，例如域账户（DOMAIN\user）。</p></div>
+    <button class="icon-btn" value="close" aria-label="关闭">×</button>
+  </form>
+  <div class="dialog-body">
+    <div class="field"><label for="acct-name">账户名</label><input id="acct-name" type="text" autocomplete="off"></div>
+    <div class="actions"><button id="acct-add" class="btn btn-primary" type="button">添加</button></div>
+  </div>
+</dialog>
+
+<div id="fatal" class="fatal" hidden><div><h2 id="fatal-title"></h2><p id="fatal-msg"></p><p><a id="fatal-link" class="btn" href="/" target="_top">前往 QTS 登录</a></p></div></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

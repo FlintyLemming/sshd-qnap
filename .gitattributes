@@ -1,0 +1,5 @@
+# Shell scripts, the CGI wrapper and package files run on the NAS and must
+# keep LF line endings regardless of core.autocrlf on the build machine.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.gif binary

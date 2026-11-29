@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "usersshd-devweb",
+      "runtimeExecutable": "pwsh",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "New-Item -ItemType Directory -Force dev | Out-Null; go build -o dev/usersshd.exe ./cmd/usersshd; if ($LASTEXITCODE) { exit 1 }; $d = @('--passwd','scripts/devdata/passwd','--group','scripts/devdata/group','--shadow','scripts/devdata/shadow'); Start-Process -NoNewWindow dev/usersshd.exe -ArgumentList (@('serve','--root','dev','--log-stderr') + $d); & dev/usersshd.exe devweb --root dev --web web --listen 127.0.0.1:8090 @d"
+      ],
+      "port": 8090
+    }
+  ]
+}

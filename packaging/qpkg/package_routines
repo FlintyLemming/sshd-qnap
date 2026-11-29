@@ -1,0 +1,16 @@
+######################################################################
+# UserSSHD package routines (sourced by the QDK installer, qinstall.sh)
+#
+# Run-time state lives in $SYS_QPKG_DIR/data (config.json with users and
+# keys, host keys, logs). It is not part of the package payload, so
+# upgrades keep it; uninstalling removes the whole directory.
+######################################################################
+
+pkg_post_install(){
+	$CMD_MKDIR -p "$SYS_QPKG_DIR/data/run" "$SYS_QPKG_DIR/data/logs" "$SYS_QPKG_DIR/data/hostkeys"
+	$CMD_CHMOD 700 "$SYS_QPKG_DIR/data" "$SYS_QPKG_DIR/data/hostkeys"
+	$CMD_CHMOD 755 "$SYS_QPKG_DIR/UserSSHD.sh" "$SYS_QPKG_DIR/bin/usersshd" "$SYS_QPKG_DIR/web/api.cgi"
+}
+
+# Strings run by the generated .uninstall.sh after "UserSSHD.sh remove".
+PKG_MAIN_REMOVE="/bin/rm -rf /home/httpd/cgi-bin/qpkg/UserSSHD"
