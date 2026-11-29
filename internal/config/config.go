@@ -195,6 +195,9 @@ func Save(p string, c *Config) error {
 // Update loads the file under an exclusive lock, applies fn, validates and
 // saves the result. Nothing is written if fn or validation fails.
 func Update(p string, fn func(*Config) error) (*Config, error) {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return nil, err
+	}
 	unlock, err := lockFile(p + ".lock")
 	if err != nil {
 		return nil, fmt.Errorf("lock config: %w", err)
