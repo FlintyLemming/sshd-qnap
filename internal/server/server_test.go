@@ -52,6 +52,16 @@ func (s *Server) setUser(name string, u *config.User) {
 	s.cfg = &cfg
 }
 
+// setForwarding swaps in a copy of the config, as reload does; the daemon
+// treats a loaded config as immutable and reads it without the lock.
+func (s *Server) setForwarding(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := *s.cfg
+	cfg.Settings.AllowTCPForwarding = on
+	s.cfg = &cfg
+}
+
 // dial connects over loopback TCP; net.Pipe would deadlock because both
 // SSH ends write their version banner before reading.
 func dial(t *testing.T, s *Server, user string, signer ssh.Signer) (*ssh.Client, error) {
@@ -197,9 +207,7 @@ func TestSFTPOnlyRefusesShell(t *testing.T) {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
 	// No forwarding for SFTP-only users even when enabled globally.
-	s.mu.Lock()
-	s.cfg.Settings.AllowTCPForwarding = true
-	s.mu.Unlock()
+	s.setForwarding(true)
 	if _, err := c.Dial("tcp", "127.0.0.1:1"); err == nil {
 		t.Fatal("forwarding allowed for sftp-only user")
 	}
@@ -234,9 +242,7 @@ func TestDirectTCPIP(t *testing.T) {
 		t.Fatal("forwarding allowed while disabled")
 	}
 
-	s.mu.Lock()
-	s.cfg.Settings.AllowTCPForwarding = true
-	s.mu.Unlock()
+	s.setForwarding(true)
 	c2, err := dial(t, s, "bob", key) // the setting is read at login
 	if err != nil {
 		t.Fatal(err)

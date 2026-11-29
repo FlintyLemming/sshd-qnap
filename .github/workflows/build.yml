@@ -1,0 +1,119 @@
+name: Build
+
+# Every push to main and every pull request: test, then build the three
+# .qpkg packages as a downloadable artifact.
+# Pushing a tag vX.Y.Z (matching VERSION) also publishes a GitHub Release.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt on:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - name: Vet
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+      - name: Test (amd64, race detector)
+        run: go test -race ./...
+      - uses: docker/setup-qemu-action@v3
+      - name: Test (arm64 and armv7 under QEMU)
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          GOARCH=arm64 go test ./...
+          GOARCH=arm GOARM=7 go test ./...
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want="v$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION ($want)" >&2
+            exit 1
+          fi
+      - name: Build packages
+        env:
+          SKIP_CHECKS: '1' # already done in the test job
+        run: ./scripts/build.sh
+      - name: Checksums
+        working-directory: build
+        run: sha256sum -- UserSSHD_*.qpkg | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UserSSHD-qpkg
+          path: |
+            build/UserSSHD_*.qpkg
+            build/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: UserSSHD-qpkg
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## 安装
+
+          | 安装包 | 适用 NAS |
+          | --- | --- |
+          | `UserSSHD_*_x86_64.qpkg` | Intel / AMD 处理器 |
+          | `UserSSHD_*_arm_64.qpkg` | 64 位 ARM 处理器 |
+          | `UserSSHD_*_arm-x41.qpkg` | Annapurna Labs Alpine（32 位 ARMv7） |
+
+          安装包没有 QNAP 数字签名：先在 App Center → 设置中勾选“允许安装没有有效数字签名的应用程序”，再用“手动安装”选择对应的 `.qpkg`。升级会保留用户、公钥和主机密钥。
+
+          `SHA256SUMS` 为各安装包的校验和。
+          EOF
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/UserSSHD_*.qpkg dist/SHA256SUMS \
+            --title "User SSHD $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --generate-notes \
+            $prerelease

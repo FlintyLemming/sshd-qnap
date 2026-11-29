@@ -75,6 +75,23 @@ Linux/macOS：`./scripts/build.sh [arch...]`。产物在 `build/UserSSHD_<版本
 .\scripts\deploy.ps1 -NasHost hf-qts -Arch x86_64
 ```
 
+### 自动构建与发布
+
+GitHub Actions（`.github/workflows/build.yml`）：
+
+- 每次推送到 `main` 或提交 PR：检查格式、`go vet`、带竞态检测的测试，并在 QEMU 下跑 arm64 / armv7 测试；
+  然后构建三个 `.qpkg`，可在该次运行的 Artifacts（`UserSSHD-qpkg`）中下载。
+- 推送 `v*` 标签：额外创建 GitHub Release，附上三个安装包和 `SHA256SUMS`。标签必须与 `VERSION` 一致，
+  带 `-` 的标签（如 `v0.2.0-rc1`）发布为预发布版本。
+
+发布新版本：
+
+```powershell
+# 1. 修改 VERSION（例如 0.2.0）并提交、推送
+git tag v0.2.0
+git push origin v0.2.0
+```
+
 ### 本地开发
 
 `.claude/launch.json` 里的 `usersshd-devweb` 会在本机跑一个开发用守护进程（端口 2222）和不鉴权的管理页面
